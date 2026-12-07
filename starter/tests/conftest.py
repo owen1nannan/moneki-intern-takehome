@@ -1,7 +1,7 @@
 """测试夹具。
 
-检索这块在测试里整个换成固定返回，这样测试就不用跟着知识库一起改，
-跑起来也快。要看真实检索效果直接起服务问两句就行。
+API 冒烟测试只在这个 Service 实例上换成固定检索返回，避免依赖具体知识库；
+真实检索由 ``test_regressions.py`` 用临时知识库单独覆盖。
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def client(tmp_path_factory):
     from kbqa import retriever as retriever_module
     from kbqa import server
 
-    def fake_search(self, query, top_k=5, **kwargs):
+    def fake_search(query, top_k=5, **kwargs):
         hit = retriever_module.Hit(
             doc_id="KB-013",
             chunk_id="KB-013#1",
@@ -47,8 +47,8 @@ def client(tmp_path_factory):
             coverage=1.0,
         )
 
-    # 只在 client 夹具作用域内替换，结束后恢复，避免假检索泄漏到真实检索测试。
-    from unittest.mock import patch
-
-    with patch.object(retriever_module.Retriever, "search", fake_search):
-        yield TestClient(server.app)
+    # 只替换这个 Service 实例的 retriever，不能替换类方法：
+    # 否则同进程里的真实检索回归测试也会拿到假结果。
+    service = server.service()
+    service.retriever.search = fake_search
+    yield TestClient(server.app)
