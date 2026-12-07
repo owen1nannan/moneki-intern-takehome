@@ -292,20 +292,39 @@ class Retriever:
         # 每篇文档只占一格的规则、以及“一个词都没命中”的片段，都可能让结果不足，
         # 这里按分数从高到低补齐；补上的标成 padded，问答链路不会拿它们作答。
         if len(hits) < top_k:
-            scored = {position for _, position in adjusted}
-            remaining = [(score, position) for score, position in adjusted if position not in taken]
-            # 一个词都没命中的片段用来垫最后几格：每篇文档先出一段，
-            # 同一篇连着占满几格没什么意义。
-            unscored: dict[str, list[int]] = {}
+            score_of = {position: score for score, position in adjusted}
+            by_doc: dict[str, list[tuple[float, int]]] = {}
             for position in sorted(allowed):
-                if position in taken or position in scored:
+                if position in taken:
                     continue
-                unscored.setdefault(self.index.chunks[position].doc_id, []).append(position)
-            while any(unscored.values()):
-                for positions in unscored.values():
-                    if positions:
-                        remaining.append((0.0, positions.pop(0)))
-            for score, position in remaining:
+                by_doc.setdefault(self.index.chunks[position].doc_id, []).append(
+                    (score_of.get(position, 0.0), position)
+                )
+            # 先给还没出现过的文档各补一段；同一个文档的其它片段留到最后，
+            # 避免一篇长文档把 top_k 全占满。
+            first = sorted(
+                (
+                    max(items)
+                    for doc_id, items in by_doc.items()
+                    if doc_id not in per_doc
+                ),
+                key=lambda item: -item[0],
+            )
+            for score, position in first:
+                if len(hits) >= top_k:
+                    break
+                taken.add(position)
+                hits.append(self._hit(position, score, filtered, padded=True))
+            leftovers = sorted(
+                (
+                    item
+                    for doc_id, items in by_doc.items()
+                    for item in items
+                    if item[1] not in taken
+                ),
+                key=lambda item: -item[0],
+            )
+            for score, position in leftovers:
                 if len(hits) >= top_k:
                     break
                 taken.add(position)
