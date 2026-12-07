@@ -47,5 +47,8 @@ def client(tmp_path_factory):
             coverage=1.0,
         )
 
-    retriever_module.Retriever.search = fake_search
-    return TestClient(server.app)
+    # 只在 client 夹具作用域内替换，结束后恢复，避免假检索泄漏到真实检索测试。
+    from unittest.mock import patch
+
+    with patch.object(retriever_module.Retriever, "search", fake_search):
+        yield TestClient(server.app)
