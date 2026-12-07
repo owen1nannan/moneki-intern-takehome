@@ -1,5 +1,73 @@
 # Moneki.ai 全栈开发实习生（AI 产品）：实操小任务
 
+## 快速运行（本次实现）
+
+服务代码在 `starter/`，本次只覆盖契约里的四个接口：
+`GET /api/health`、`GET /api/metrics/summary`、`GET /api/metrics/daily`、
+`POST /api/retrieve`。完整排查过程见 [DEBUG_LOG.md](DEBUG_LOG.md)。
+
+### 安装依赖
+
+```bash
+cd starter
+python -m pip install -r requirements.txt
+```
+
+Linux/macOS 也可以用 `make setup`（需要 `uv`）。
+
+### 重建清洗表与检索索引
+
+```bash
+cd starter
+python -m kbqa.rebuild
+```
+
+等价于 `make rebuild`。换一套数据或知识库时，通过环境变量指定目录：
+
+```bash
+DATA_DIR=/path/to/data \
+KB_DIR=/path/to/knowledge_base \
+python -m kbqa.rebuild
+```
+
+PowerShell：
+
+```powershell
+$env:DATA_DIR = 'D:\path\to\data'
+$env:KB_DIR = 'D:\path\to\knowledge_base'
+python -m kbqa.rebuild
+```
+
+`VAR_DIR` 可选，默认是 `starter/var/`，清洗后的 `clean.db` 会写在那里。
+`starter/.cache/index.json` 是生成物，已加入 `.gitignore`；首次启动或 rebuild
+会自动生成，缓存键包含知识库文件内容，换 KB 后会自动失效。
+
+### 启动服务
+
+```bash
+cd starter
+python -m uvicorn kbqa.server:app --host 127.0.0.1 --port 8000
+```
+
+等价于 `make run`。契约默认按 `http://localhost:8000` 评测。
+
+### 跑评测
+
+从仓库根目录执行：
+
+```bash
+python eval/run_eval.py \
+  --base-url http://localhost:8000 \
+  --questions eval/public_questions.jsonl
+```
+
+### 跑测试
+
+```bash
+cd starter
+python -m pytest tests -q
+```
+
 ## 时间
 
 任务分两轮。
