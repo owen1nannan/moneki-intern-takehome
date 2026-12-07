@@ -8,6 +8,8 @@
 
 ### 安装依赖
 
+需要 Python 3.12+；本次在 Python 3.13.9 上验证。
+
 ```bash
 cd starter
 python -m pip install -r requirements.txt
