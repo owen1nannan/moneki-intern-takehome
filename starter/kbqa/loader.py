@@ -13,7 +13,8 @@ from typing import Optional
 SUPPORTED_SUFFIXES = {".md", ".markdown", ".txt", ".html", ".htm"}
 
 #: 文件名开头的编号就是 doc_id，与文件格式无关（契约 §0）。
-_DOC_ID = re.compile(r"^(KB-\d+)")
+#: 大小写不敏感：写成 `kb-074_x.md` 的文件也按 `KB-074` 认。
+_DOC_ID = re.compile(r"^(kb-\d+)", re.IGNORECASE)
 _FRONT_MATTER = re.compile(r"^---\s*\n(.*?)\n---\s*\n?", re.S)
 _STORE_CODE = re.compile(r"\bS\d{2}\b")
 
@@ -237,13 +238,13 @@ def load_document(path: Path) -> Optional[Document]:
         meta = {"title": html_title.split("-")[0].strip() or html_title}
 
     match = _DOC_ID.match(path.name)
-    filename_id = match.group(1) if match else ""
+    filename_id = match.group(1).upper() if match else ""
     declared_id = str(meta.get("doc_id") or "").strip()
     if not filename_id:
         # 契约 §0：doc_id 指文件名开头的编号。文件名没有编号的（README、说明文件）
         # 不是知识库文档，不能靠文件头把自己变成一份资料。
         return None
-    if declared_id and declared_id != filename_id:
+    if declared_id and declared_id.upper() != filename_id:
         # 文件头写错了编号：以文件名为准（契约 §0）。留个告警，方便运营回头改文件。
         warnings.append(
             "%s：文件头写的是 %s，按契约以文件名编号 %s 为准" % (path.name, declared_id, filename_id)

@@ -36,6 +36,11 @@ RELATIVE_FUTURE = {
     "接下来": 7, "下个月": 30, "下月": 30, "明年": 365, "以后": 30, "之后": 7,
 }
 
+#: “X 之前 / X 之后”：问的是边界那一天以外，判定时点要挪一天。
+#: 例：问“2026 年 6 月 15 日之前”，判的是 6 月 14 日（6 月 15 日当天已经换版）。
+BOUND_BEFORE = ("之前", "以前")
+BOUND_AFTER = ("之后", "以后")
+
 
 def cn_number(text: str) -> Optional[int]:
     text = (text or "").strip()
@@ -71,6 +76,8 @@ class TimeSpec:
     future: bool = False
     relative_now: bool = False
     """问的是“今天/现在/目前”。它只决定按哪天判生效，不产生数据区间。"""
+    bound: Optional[str] = None
+    """`before` / `after`：问句写的是“X 之前”“X 之后”，边界那一天不算在内。"""
     labels: list[str] = field(default_factory=list)
 
     @property
@@ -138,9 +145,24 @@ def parse_time(text: str, today: date) -> TimeSpec:
     if spec.year is None:
         # 没写年份时按契约的“今天”定年：问“618”指的是今年的 618，不是去年的。
         spec.year = int(unique[0][0][:4]) if unique else today.year
+    if unique:
+        # “X 之前 / X 之后”只对已经认出来的时间窗生效；没有时间窗时
+        # “以后”仍按“从今天往后”处理（见 `_relative_windows`）。
+        spec.bound = _bound_of(cleaned)
     spec.explicit = bool(unique) or spec.whole_period or spec.first_month
     spec.as_of = _as_of(spec, today)
     return spec
+
+
+def _bound_of(text: str) -> Optional[str]:
+    """问句写的是“X 之前”还是“X 之后”。取最先出现的那一个。"""
+    found: Optional[tuple[int, str]] = None
+    for kind, words in (("before", BOUND_BEFORE), ("after", BOUND_AFTER)):
+        for word in words:
+            position = text.find(word)
+            if position >= 0 and (found is None or position < found[0]):
+                found = (position, kind)
+    return found[1] if found else None
 
 
 def _has_relative_now(text: str) -> bool:
@@ -228,6 +250,10 @@ def _relative_windows(cleaned: str, today: date, spec: TimeSpec, has_windows: bo
     windows: list[tuple[str, str]] = []
     for word, offset in RELATIVE_FUTURE.items():
         if word in cleaned:
+            if has_windows and word in BOUND_AFTER:
+                # “2026年6月15日之后”说的是那段时间的边界，不是“从今天起往后”；
+                # 这种写法由 `_as_of` 的 bound 处理，不能当成未来窗口。
+                continue
             # 未来的问题落在数据区间之外，交给上层如实拒答。
             start = today + timedelta(days=1)
             windows.append((start.isoformat(), (today + timedelta(days=offset)).isoformat()))
@@ -306,9 +332,21 @@ def loose_days(text: str) -> list[int]:
 
 
 def _as_of(spec: TimeSpec, today: date) -> date:
-    """“当时有效”的判定时点：问的是过去，就用那段时间的最后一天。"""
+    """“当时有效”的判定时点：问的是过去，就用那段时间的最后一天。
+
+    `before` / `after` 各挪一天：问“6 月 15 日之前”，判的是 6 月 14 日；
+    问“10 月之前”，判的是 9 月 30 日（严格早于这段时间的起点）。
+    """
     if not spec.windows:
         return today
-    latest = max(window[1] for window in spec.windows)
-    asked = date.fromisoformat(latest)
+    starts = min(window[0] for window in spec.windows)
+    ends = max(window[1] for window in spec.windows)
+    if spec.bound == "before":
+        # “X 之前”= 严格早于 X 的起点：问“10 月之前”判的是 9 月 30 日
+        asked = date.fromisoformat(starts) - timedelta(days=1)
+    elif spec.bound == "after":
+        # “X 之后”= 严格晚于 X 的终点：问“10 月之后”判的是 11 月 1 日
+        asked = date.fromisoformat(ends) + timedelta(days=1)
+    else:
+        asked = date.fromisoformat(ends)
     return min(asked, today)

@@ -266,10 +266,15 @@ class Retriever:
         # 问的是一天或者一个月时，这个区间和“那一天”等价。
         period: Optional[tuple[str, str]] = None
         if asked is not None and asked.windows and not asked.future:
-            period = (
-                min(window[0] for window in asked.windows),
-                max(window[1] for window in asked.windows),
-            )
+            if asked.bound in ("before", "after"):
+                # “X 之前 / 之后”关心的只是边界那一天：判定时点已经在 `_as_of` 里挪过，
+                # 这里把区间收成一个点，避免把“之前”当成整段区间来求交集。
+                period = (as_of.isoformat(), as_of.isoformat())
+            else:
+                period = (
+                    min(window[0] for window in asked.windows),
+                    max(window[1] for window in asked.windows),
+                )
         if historical is None:
             # `/api/retrieve` 没有规划器，问句里的“旧口径/以前”只能在这里认。
             # 但问句自带时间点时以时间点为准：这时“当时有效”的那一版由生效日期决定，

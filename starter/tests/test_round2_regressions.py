@@ -19,6 +19,7 @@ from kbqa.index import build_index
 from kbqa.loader import load_knowledge_base
 from kbqa.retriever import Retriever
 from kbqa.service import Service
+from kbqa.timeparse import parse_time
 from kbqa.tools import DataTools
 
 TODAY = date(2026, 9, 1)
@@ -338,3 +339,45 @@ def test_version_boundaries_follow_half_open_intervals(tmp_path, query, present,
     got = set(_doc_ids(service, query))
     assert present <= got
     assert not (absent & got)
+
+
+def test_bound_words_move_the_judgement_day():
+    """“X 之前 / X 之后”要挪一天，而且不能被当成“从今天起往后”。"""
+    before = parse_time("2026年6月15日之前外卖订单多久内可以退款", TODAY)
+    assert (before.bound, before.as_of, before.future) == ("before", date(2026, 6, 14), False)
+
+    after = parse_time("2026年6月15日之后外卖订单多久内可以退款", TODAY)
+    assert (after.bound, after.as_of, after.future) == ("after", date(2026, 6, 16), False)
+
+    # 月份当边界时，判的是这段时间起点之前一天
+    month = parse_time("2025年10月之前外卖订单多久内可以退款", TODAY)
+    assert (month.bound, month.as_of) == ("before", date(2025, 9, 30))
+
+    # 没有日期的“以后”仍按“从今天往后”处理
+    assert parse_time("以后怎么办", TODAY).future is True
+
+
+def test_before_after_pick_the_right_side_of_the_switch(tmp_path):
+    """换版日是 2026-06-15：之前取 KB-012，之后取 KB-013，两个方向都不能含糊。"""
+    service = _service(_policy_kb(tmp_path / "kb"))
+
+    before = _doc_ids(service, "2026年6月15日之前外卖订单的退款期限是多久")
+    assert "KB-012" in before
+    assert "KB-013" not in before
+
+    after = _doc_ids(service, "2026年6月15日之后外卖订单的退款期限是多久")
+    assert "KB-013" in after
+    assert "KB-012" not in after
+
+
+def test_doc_id_accepts_lowercase_filename_prefix(tmp_path):
+    """文件名写成 `kb-074_…` 也按 `KB-074` 认；文档里不能因此少一份。"""
+    kb = tmp_path / "kb"
+    _write(
+        kb / "notices" / "kb-074_退款政策补充说明.md",
+        "---\ndoc_id: KB-074\ntitle: 退款政策补充说明\ntype: 通知\n---\n\n外卖订单的退款补充说明。",
+    )
+
+    documents, warnings = load_knowledge_base(kb)
+    assert [document.doc_id for document in documents] == ["KB-074"]
+    assert warnings == []
