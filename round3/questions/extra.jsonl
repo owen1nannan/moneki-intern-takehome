@@ -1,0 +1,5 @@
+{"category": "metrics", "expect": {"aov": {"tol": 0.01, "value": null}, "net_revenue": {"tol": 0.01, "value": 0.0}, "orders": {"tol": 0, "value": 0}, "qty": {"tol": 0, "value": 0}, "refund_amount": {"tol": 0.01, "value": 0.0}}, "id": "E01", "points": 1, "request": {"method": "GET", "params": {"end": "2026-07-06", "start": "2026-07-06", "store_id": "S02"}, "path": "/api/metrics/summary"}}
+{"category": "metrics", "expect": {}, "expect_days": [{"aov": {"tol": 0.01, "value": 19.45}, "date": "2026-07-07", "net_revenue": {"tol": 0.01, "value": 214.0}, "orders": {"tol": 0, "value": 11}}], "id": "E02", "points": 1, "request": {"method": "GET", "params": {"end": "2026-07-07", "start": "2026-07-07"}, "path": "/api/metrics/daily"}}
+{"category": "retrieval", "gold_all": ["KB-143"], "id": "E03", "points": 1, "query": "2026年8月的时候外卖订单多久内可以退款", "results_count": 5, "top_k": 5}
+{"category": "retrieval", "gold_all": ["KB-141", "KB-142"], "id": "E04", "points": 1, "query": "2026年5月到6月，外卖订单的退款期限变过吗", "results_count": 5, "top_k": 5}
+{"category": "retrieval", "gold_all": ["KB-141"], "id": "E05", "points": 1, "query": "2025年的时候外卖订单的退款期限是多久", "results_count": 5, "top_k": 5}
