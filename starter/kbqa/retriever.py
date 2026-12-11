@@ -105,22 +105,40 @@ class Retriever:
     # -- 元数据过滤 -------------------------------------------------------------
 
     def _eligible(
-        self, doc_id: str, as_of: date, store_id: Optional[str], historical: bool = False
+        self,
+        doc_id: str,
+        as_of: date,
+        store_id: Optional[str],
+        historical: bool = False,
+        period: Optional[tuple[str, str]] = None,
     ) -> Optional[str]:
         """返回排除原因；返回 None 表示这篇文档可以进入打分。
 
         问的就是“以前那一版”时（`historical`），不再按生效时间过滤：
         否则已废止的文档永远取不回来，而它恰恰是答案。
+
+        `period` 是问句指向的那段时间。有它的时候按“版本的有效期与这段时间是否相交”
+        判断：问“5 月到 6 月”时，5 月那版和 6 月那版都算当时有效，都该在场；
+        只给 `as_of` 的时候（规划器已经算好了时点）仍按单个时点判断。
         """
         meta = self.index.docs_meta.get(doc_id, {})
         if store_id and meta.get("stores_explicit") and store_id not in (meta.get("stores") or []):
             return "文档声明只适用于 %s，与问题里的 %s 不符" % (",".join(meta.get("stores") or []), store_id)
         if historical:
             return None
+        starts = meta.get("effective_from")
         ends = self._effective_to.get(doc_id)
+        if period is not None:
+            period_start, period_end = period
+            if ends and ends <= period_start:
+                return "该版本自 %s 起已被 %s 取代，早于问题所指的 %s" % (
+                    ends, meta.get("superseded_by"), period_start,
+                )
+            if starts and starts > period_end and doc_id in self._in_chain:
+                return "该版本自 %s 起才生效，晚于问题所指的 %s" % (starts, period_end)
+            return None
         if ends and as_of.isoformat() >= ends:
             return "该版本自 %s 起已被 %s 取代" % (ends, meta.get("superseded_by"))
-        starts = meta.get("effective_from")
         if starts and starts > as_of.isoformat() and doc_id in self._in_chain:
             return "该版本自 %s 起才生效，晚于问题所指的 %s" % (starts, as_of.isoformat())
         return None
@@ -244,6 +262,14 @@ class Retriever:
             # 契约里“今天 = 2026-09-01”只用于没写时间的问句。
             asked = parse_time(query or "", self.today)
             as_of = asked.as_of or self.today
+        # 问句指向一段时间（“5 月到 6 月”）时，这段时间里有效的版本都算“当时有效”；
+        # 问的是一天或者一个月时，这个区间和“那一天”等价。
+        period: Optional[tuple[str, str]] = None
+        if asked is not None and asked.windows and not asked.future:
+            period = (
+                min(window[0] for window in asked.windows),
+                max(window[1] for window in asked.windows),
+            )
         if historical is None:
             # `/api/retrieve` 没有规划器，问句里的“旧口径/以前”只能在这里认。
             # 但问句自带时间点时以时间点为准：这时“当时有效”的那一版由生效日期决定，
@@ -253,7 +279,7 @@ class Retriever:
         filtered: list[dict] = []
         excluded: set[str] = set()
         for doc_id in self.index.docs_meta:
-            reason = self._eligible(doc_id, as_of, store_id, historical)
+            reason = self._eligible(doc_id, as_of, store_id, historical, period)
             if reason:
                 excluded.add(doc_id)
                 filtered.append({"doc_id": doc_id, "reason": reason})

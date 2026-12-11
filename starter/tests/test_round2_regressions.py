@@ -300,3 +300,15 @@ def test_past_date_query_keeps_a_version_that_was_superseded_later(tmp_path):
 
     # “现在”（契约的今天 2026-09-01）问的是 v3。
     assert "KB-017" in _doc_ids(service, "外卖订单多久内可以申请退款")
+
+
+def test_queried_period_keeps_every_version_in_force(tmp_path):
+    """问一段横跨换版的时间时，这段时间里先后有效的两版都算“当时有效”。"""
+    service = _service(_policy_kb(tmp_path / "kb", superseded_v2=True))
+
+    spanning = _doc_ids(service, "2026年5月到6月，外卖订单的退款期限变过吗")
+    assert "KB-012" in spanning     # 2025-10-01 至 2026-06-15 有效
+    assert "KB-013" in spanning     # 2026-06-15 至 2026-08-01 有效
+
+    # 只问 5 月时，6 月 15 日才生效的那一版不该在场。
+    assert "KB-013" not in _doc_ids(service, "2026年5月的时候外卖订单的退款期限是多久")
