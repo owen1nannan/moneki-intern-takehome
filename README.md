@@ -123,6 +123,9 @@ python eval/run_eval.py --base-url http://127.0.0.1:8031 \
 期望值由 `round3/build_round3.py` 里另一份 KB-001 实现算出，不调用服务代码；
 “修复前 0/8”这一列是该套题是否有效的判据——如果旧代码也能 8/8，说明题没出到点子上。
 
+检索怎么判定“哪一版有效”（时间表达、端点相等、跨月取两版、失效场景、加题步骤）
+见 [docs/VERSION_RULES.md](docs/VERSION_RULES.md)。
+
 ## 时间
 
 任务分两轮。

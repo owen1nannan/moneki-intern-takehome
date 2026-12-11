@@ -12,6 +12,8 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from kbqa.cleaning import build_clean_db
 from kbqa.index import build_index
 from kbqa.loader import load_knowledge_base
@@ -312,3 +314,27 @@ def test_queried_period_keeps_every_version_in_force(tmp_path):
 
     # 只问 5 月时，6 月 15 日才生效的那一版不该在场。
     assert "KB-013" not in _doc_ids(service, "2026年5月的时候外卖订单的退款期限是多久")
+
+
+@pytest.mark.parametrize(
+    "query, present, absent",
+    [
+        # 换版前一天：还是 v1
+        ("2026年6月14日的时候外卖订单的退款期限是多久", {"KB-012"}, {"KB-013"}),
+        # 换版当天：v1 的有效区间是 [2025-10-01, 2026-06-15)，当天起就是 v2
+        ("2026年6月15日的时候外卖订单的退款期限是多久", {"KB-013"}, {"KB-012"}),
+        # 区间终点正好是换版日：v1 在最后一天仍有效，两版都在场
+        ("2026年5月15日到2026年6月15日，外卖订单的退款期限变过吗", {"KB-012", "KB-013"}, set()),
+        # 区间起点正好是换版日：v1 在第一天就已被取代
+        ("2026年6月15日到2026年7月31日，外卖订单的退款期限变过吗", {"KB-013"}, {"KB-012"}),
+    ],
+)
+def test_version_boundaries_follow_half_open_intervals(tmp_path, query, present, absent):
+    """端点规则：有效期按 `[生效日, 换版日)` 算，问句区间两端都含。
+
+    这四条就是 `docs/VERSION_RULES.md` 第 4.1 节那张端点表，改规则时先让它红。
+    """
+    service = _service(_policy_kb(tmp_path / "kb"))
+    got = set(_doc_ids(service, query))
+    assert present <= got
+    assert not (absent & got)
