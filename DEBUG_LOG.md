@@ -433,7 +433,7 @@ DEBUG_LOG.md
 |---|---|
 | 现象 | 反馈第一条：`amount` 写成 `0.00`、`¥0.00`、`0` 的明细进了 `valid_sales_rows`、订单数和销量；只有这类明细的日期在按天指标里被算成“有订单”，客单价返回 `0.0` 而不是 `null`。 |
 | 假设 | 先怀疑按天 SQL 把空值折算成 0（`aov` 用 `orders` 做分母，分母为 0 时才给 `None`），后来排除：只有当零金额行的 `order_id` 被算成订单时，分母才不为 0。真正的入口在清洗阶段。 |
-| 验证 | 造 6 行数据：4 条零金额（三种写法）、1 条 100.00 销售、1 条 30.00 销售 + 1 条 -30.00 退款。修复前 `kept_rows=6`、`kept_sales_rows=5`（零金额 3 行全在销售侧）、`valid_sales_rows=6`、`orders=5`。再查 `cleaning.py`：`parse_amount` 对 `0.00` 返回 `(0, "ok")`，`0` 不等于空也不是 `bad`，于是直接落到 `kept.append(... 1 if cents < 0 else 0)`，`is_refund=0`，被当成销售行。 |
+| 验证 | 造 6 行数据：3 条零金额（`0.00`/`¥0.00`/`0` 各一条）、2 条正常销售（100.00、30.00）、1 条 -30.00 退款。修复前 `kept_rows=6`、`kept_sales_rows=5`（3 条零金额全落在销售侧）、`valid_sales_rows=6`、`orders=5`；正确值是 `3 / 2 / 3 / 2`。再读 `cleaning.py`：`parse_amount` 对 `0.00` 返回 `(0, "ok")`，`0` 既不是空也不是 `bad`，于是直接落到 `kept.append(... 1 if cents < 0 else 0)`，`is_refund=0`，被当成销售行。 |
 | 根因 | `starter/kbqa/cleaning.py:122-147`（修复前）：金额只分“空/解析失败”和“解析成功”两种，解析成功后只按 `cents < 0` 区分退款与销售，`cents == 0` 落进销售侧；`tools.valid_sales_rows` 用 `COUNT(*)` 数全表，于是零金额行也算“有效行”。 |
 | 修复 | `7351e65` fix(cleaning): 金额为 0 的明细既不是销售行也不是退款行。判断依据：KB-001 §3 的剔除清单确实没列 0 金额，但 §4 把销售行定义成 `amount > 0`、退款行定义成 `amount < 0`，契约 §1 的 `valid_sales_rows` 又只统计这两类——三类依据合起来，0 金额行两类都不是，不能进清洗表。这里选择在清洗阶段剔除（而不是在每条指标 SQL 里加 `amount_cents <> 0`）：一处口径、所有下游自动一致，也不会出现“健康检查说保留 5 行、汇总只认 4 行”的自相矛盾。台账里单列 `2b_zero_amount`，方便运营看到有多少行是这种。 |
 | 回归测试 | `test_zero_amount_rows_are_neither_sales_nor_refund_rows`。修复前：`kept_rows 6 != 3`；修复后 `1 passed`。同一份材料在复现脚本里从 `valid_sales_rows=9/orders=7/aov=11.43` 变成 `5/3/26.67`，`2026-07-02` 从 `orders=4, aov=0.0` 变成 `orders=0, aov=None`。 |
@@ -443,8 +443,8 @@ DEBUG_LOG.md
 | 项 | 内容 |
 |---|---|
 | 现象 | 反馈第二条：`KB-074` 开头的通知文件里写着 `doc_id: KB-047`，检索命中它时返回的 `doc_id` 是 `KB-047`。 |
-| 假设 | `loader.py` 里 `meta.get("doc_id")` 优先于文件名。先确认这不是“知识库真的有两份 KB-047”：用只有这一份文件的知识库跑一遍，`load_document` 返回的 `doc_id` 就是 `KB-047`。 |
-| 验证 | 造两份文件：`notices/KB-074_退款政策补充说明.md`（头里写 `doc_id: KB-047`）和 `reference/KB-047_供应商名录.md`（头里写 `KB-047`）。修复前 `{document.doc_id for document in documents} == {"KB-047"}`——`KB-074` 因为编号撞车被当成重复文档跳过，检索只能返回 `KB-047`；`chunk_id` 也跟着变成 `KB-047#n`。 |
+| 假设 | 读 `loader.py` 就能看到 `meta.get("doc_id")` 优先于文件名，所以问题一定在这一行；但还得确认它不是“知识库真的有两份 KB-047”，否则改优先级会把另一份文档也改掉。 |
+| 验证 | 造两份文件：`notices/KB-074_退款政策补充说明.md`（头里写 `doc_id: KB-047`）和 `reference/KB-047_供应商名录.md`（头里写 `KB-047`）。修复前 `{document.doc_id for document in documents} == {"KB-047"}`——`KB-074` 连“被跳过”都是静默的（只在 `kb_warnings` 里留一句“doc_id 重复”），检索只能返回 `KB-047`；`chunk_id` 也跟着变成 `KB-047#n`。 |
 | 根因 | `starter/kbqa/loader.py:239-242`（修复前）：`doc_id = str(meta.get("doc_id") or (match.group(1) if match else ""))`，文件头优先。契约 §0 写的是“`doc_id` 指知识库文件名开头的编号”，文件头只是文档自己的一面之词。 |
 | 修复 | `dead9db` fix(loader): doc_id 以文件名编号为准，文件头写错编号只告警。文件名没有 `KB-xxx` 的不再算文档（README 这类说明文件本来就不是资料）；文件头与文件名不一致时进 `kb_warnings`，方便运营回头改文件，而不是悄悄改编号。索引缓存版本同时加一到 `bm25-5`（`fadd149`），避免旧缓存里还留着错的 `doc_id`。 |
 | 回归测试 | `test_doc_id_comes_from_filename_not_from_front_matter`。修复前：`{'KB-047'} != {'KB-047', 'KB-074'}`，检索首条 `doc_id` 是 `KB-047`；修复后 `1 passed`，首条是 `KB-074`，`chunk_id` 以 `KB-074#` 开头。 |
