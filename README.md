@@ -70,6 +70,34 @@ cd starter
 python -m pytest tests -q
 ```
 
+### 复现第二轮的三类问题
+
+不看仓库里的 `data/` 和 `knowledge_base/`，脚本自己造一份（含零金额明细、
+文件头编号写错的通知、两版制度）再跑四个接口：
+
+```bash
+cd starter
+python scripts/repro_round2.py          # 打印 health / summary / daily / 检索结果
+python scripts/repro_round2.py --keep   # 保留临时目录，方便手查
+```
+
+## 第二轮改了什么
+
+三条都先自造用例复现，再改代码；每条一个提交，根因与复现过程见 [DEBUG_LOG.md](DEBUG_LOG.md) 第 10 节。
+
+1. **金额为 0 的明细不再算有效行。** KB-001 第 3 节的剔除清单没列它，但第 4 节把
+   销售行定义为 `amount > 0`、退款行定义为 `amount < 0`，契约第 1 节的
+   `valid_sales_rows` 只统计这两类。所以 `0.00`、`¥0.00`、`0` 在清洗阶段剔除，
+   台账里记为 `2b_zero_amount`；订单数、销量、按天客单价随之回到“没有订单就没有客单价”。
+2. **`doc_id` 以文件名编号为准。** 文件头写错编号时只进 `kb_warnings`，不再让它覆盖文件名；
+   文件名没有 `KB-xxx` 的文件（如 `README.md`）不算文档。
+3. **检索按问句里的时间点判断当时有效的版本。** `/api/retrieve` 会解析
+   `2026年5月的时候`、`今年7月`、`2025年` 这类时间点，用那一天去比各版本的
+   `effective_from` / 取代日期：问过去就取当时有效的版本，没写时间的问句仍按契约的今天。
+
+换数据或知识库后仍只需 `python -m kbqa.rebuild`；索引缓存版本升到 `bm25-5`，
+`doc_id` 来源变化会让旧缓存自动失效。
+
 ## 时间
 
 任务分两轮。
