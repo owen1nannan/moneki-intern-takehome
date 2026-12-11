@@ -22,6 +22,10 @@ _CURRENCY = str.maketrans("", "", "¥￥ \t　")
 REMOVAL_REASONS = (
     "1_unparseable_date",
     "2_empty_amount",
+    #: 金额为 0 的明细。KB-001 §3 的剔除清单里没列它，但 §4 把销售行定义为
+    #: `amount > 0`、退款行定义为 `amount < 0`，契约 §1 的 `valid_sales_rows`
+    #: 又只统计这两类——所以金额为 0 的行两类都不是，不能进清洗表。
+    "2b_zero_amount",
     "3_qty_le_zero",
     "4_store_not_in_stores",
     "5_product_not_in_products",
@@ -124,6 +128,11 @@ def clean_rows(
             report.removed["2_empty_amount"] += 1
             if status == "bad":
                 report.note_unparseable_amount += 1
+            continue
+        if cents == 0:
+            # KB-001 §4：销售行是 amount > 0，退款行是 amount < 0。
+            # 0.00 / ¥0.00 / 0 三种写法解析出来都是 0 分，两类都不是。
+            report.removed["2b_zero_amount"] += 1
             continue
         qty = parse_qty(row["qty"])
         if qty is None or qty <= 0:
