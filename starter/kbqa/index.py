@@ -15,7 +15,9 @@ from .chunker import CHUNKER_VERSION, Chunk, chunk_documents
 from .loader import SUPPORTED_SUFFIXES, Document, load_knowledge_base
 from .tokenizer import TOKENIZER_VERSION, tokenize
 
-INDEX_VERSION = "bm25-4"
+#: 编号来源改成文件名（第二轮）之后，旧缓存里的 doc_id 可能是文件头写错的那个，
+#: 所以升一版，让任何旧缓存都失效。
+INDEX_VERSION = "bm25-5"
 K1 = 1.5
 B = 0.75
 
