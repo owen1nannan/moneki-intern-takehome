@@ -98,6 +98,31 @@ python scripts/repro_round2.py --keep   # 保留临时目录，方便手查
 换数据或知识库后仍只需 `python -m kbqa.rebuild`；索引缓存版本升到 `bm25-5`，
 `doc_id` 来源变化会让旧缓存自动失效。
 
+## 第三轮：自造第三份材料，复测进阶题
+
+官方那 42 道题拿不到，所以自己造了第三套材料（编号、数字、文档全不同），
+用**未修改的** `eval/run_eval.py` 打分。材料、题库、报告都在 `round3/`，
+说明见 [round3/README.md](round3/README.md)。
+
+| 题库 | 第一轮最后提交 `12ebf6b` | 现在 |
+|---|---|---|
+| 8 道进阶（零金额 / doc_id / 历史版本） | 0.00 / 8.00 | **8.00 / 8.00** |
+| 6 道基础 | 3.00 / 6.00 | **6.00 / 6.00** |
+| 5 道同类边界 | 2.00 / 5.00 | **5.00 / 5.00** |
+
+```bash
+python round3/build_round3.py            # 生成材料与题库（种子固定，可重复）
+cd starter
+DATA_DIR=../round3/material/data KB_DIR=../round3/material/knowledge_base \
+VAR_DIR=/tmp/r3-var python -m uvicorn kbqa.server:app --port 8031
+# 回到仓库根目录
+python eval/run_eval.py --base-url http://127.0.0.1:8031 \
+  --questions round3/questions/advanced.jsonl --kb round3/material/knowledge_base --out /tmp/r3
+```
+
+期望值由 `round3/build_round3.py` 里另一份 KB-001 实现算出，不调用服务代码；
+“修复前 0/8”这一列是该套题是否有效的判据——如果旧代码也能 8/8，说明题没出到点子上。
+
 ## 时间
 
 任务分两轮。
