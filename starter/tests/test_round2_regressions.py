@@ -278,6 +278,8 @@ def test_past_date_query_returns_the_version_effective_then(tmp_path):
 
     assert "KB-012" in _doc_ids(service, "2026年5月的时候外卖订单的退款期限是多久")
     assert "KB-013" in _doc_ids(service, "2026年6月的时候外卖订单多久内可以退款")
+    # 只写了年份、没写月份时，按那一整年判断（否则“2025 年”会被当成今天）。
+    assert "KB-012" in _doc_ids(service, "2025年的时候外卖订单的退款期限是多久")
 
     # 问 6 月的储值赠送，当时有效的是 v1（KB-010），不是 7 月才生效的 v2。
     assert "KB-010" in _doc_ids(service, "2026年6月的时候充500送多少")

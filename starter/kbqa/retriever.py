@@ -10,6 +10,7 @@ from typing import Optional
 from .entities import wants_historical
 from .index import BM25Index, load_index
 from .sanitize import sanitize
+from .timeparse import TimeSpec, parse_time
 from .tokenizer import content_tokens, tokenize
 
 ALIAS_WEIGHT = 0.6
@@ -237,10 +238,17 @@ class Retriever:
         numeric: bool = False,
         historical: Optional[bool] = None,
     ) -> SearchResult:
-        as_of = as_of or self.today
+        asked: Optional[TimeSpec] = None
+        if as_of is None:
+            # 问句自带时间点（“2026年5月的时候”“今年7月”）时，按那一天判断哪一版有效。
+            # 契约里“今天 = 2026-09-01”只用于没写时间的问句。
+            asked = parse_time(query or "", self.today)
+            as_of = asked.as_of or self.today
         if historical is None:
             # `/api/retrieve` 没有规划器，问句里的“旧口径/以前”只能在这里认。
-            historical = wants_historical(query)
+            # 但问句自带时间点时以时间点为准：这时“当时有效”的那一版由生效日期决定，
+            # 若还按“问旧版”把过滤整个关掉，将来才生效的版本反而会挤掉它。
+            historical = wants_historical(query) and not (asked is not None and asked.explicit)
         allowed: set[int] = set()
         filtered: list[dict] = []
         excluded: set[str] = set()

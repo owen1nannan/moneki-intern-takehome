@@ -118,6 +118,8 @@ def parse_time(text: str, today: date) -> TimeSpec:
     windows.extend(ranged)
     if not windows:
         windows.extend(_month_and_day_windows(rest, base_year, today, spec))
+    if not windows:
+        windows.extend(_year_windows(cleaned, year_match, spec))
 
     windows.extend(_relative_windows(cleaned, today, spec, bool(windows)))
 
@@ -201,6 +203,25 @@ def _ranges(cleaned: str, year: int, spec: TimeSpec) -> tuple[str, list[tuple[st
     take(_MONTH_RANGE, month_range)
     take(_DAY_RANGE, day_range)
     return cleaned, windows
+
+
+def _year_windows(cleaned: str, year_match: Optional[re.Match], spec: TimeSpec) -> list[tuple[str, str]]:
+    """只写了年份（“2025 年”“2026 年上半年”）时，按整年或半年算区间。
+
+    这里不写 `今天` 的年份：问“2025 年”就是在问 2025 年那一年，
+    把它当成“现在”会让生效日期判断整个跑偏。
+    """
+    if not year_match:
+        return []
+    year = int(year_match.group(1))
+    if "上半年" in cleaned:
+        spec.labels.append("%d年上半年" % year)
+        return [(date(year, 1, 1).isoformat(), date(year, 6, 30).isoformat())]
+    if "下半年" in cleaned:
+        spec.labels.append("%d年下半年" % year)
+        return [(date(year, 7, 1).isoformat(), date(year, 12, 31).isoformat())]
+    spec.labels.append("%d年" % year)
+    return [(date(year, 1, 1).isoformat(), date(year, 12, 31).isoformat())]
 
 
 def _relative_windows(cleaned: str, today: date, spec: TimeSpec, has_windows: bool) -> list[tuple[str, str]]:
